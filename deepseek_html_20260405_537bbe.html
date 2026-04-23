@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>智芯家居 | FWC442 智能物联</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    <script src="https://unpkg.com/mqtt@5.0.0/dist/mqtt.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; user-select: none; }
+        body {
+            background: radial-gradient(circle at 20% 30%, #0a0f1e, #010101);
+            font-family: 'Segoe UI', 'Poppins', 'Orbitron', monospace;
+            min-height: 100vh;
+            padding: 1.5rem;
+            color: #eef5ff;
+        }
+        body::before {
+            content: "";
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-image: linear-gradient(rgba(0,255,255,0.05) 1px, transparent 1px),
+                              linear-gradient(90deg, rgba(0,255,255,0.05) 1px, transparent 1px);
+            background-size: 40px 40px;
+            pointer-events: none;
+            z-index: 0;
+        }
+        .dashboard { max-width: 1400px; margin: 0 auto; position: relative; z-index: 2; }
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            flex-wrap: wrap;
+            margin-bottom: 2rem;
+            padding-bottom: 0.75rem;
+            border-bottom: 1px solid rgba(0, 255, 255, 0.3);
+        }
+        .title h1 {
+            font-size: 1.8rem;
+            letter-spacing: 2px;
+            background: linear-gradient(135deg, #aaffff, #3a86ff);
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+            font-weight: 600;
+        }
+        .title p { font-size: 0.8rem; opacity: 0.7; }
+        .connection-badge {
+            background: rgba(10,20,35,0.7);
+            backdrop-filter: blur(8px);
+            border-radius: 40px;
+            padding: 0.4rem 1rem;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            border: 1px solid rgba(0,255,255,0.4);
+            font-size: 0.85rem;
+        }
+        .led {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background-color: #ff4d4d;
+            box-shadow: 0 0 6px #ff4d4d;
+            transition: 0.2s;
+        }
+        .led.connected { background-color: #0f0; box-shadow: 0 0 10px #0f0; }
+        .sensor-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 1.8rem;
+            margin-bottom: 2rem;
+        }
+        .card {
+            background: rgba(12,22,35,0.55);
+            backdrop-filter: blur(12px);
+            border-radius: 2rem;
+            border: 1px solid rgba(0,230,250,0.25);
+            padding: 1.5rem 1.2rem;
+            transition: transform 0.25s ease, box-shadow 0.3s;
+        }
+        .card:hover { transform: translateY(-5px); border-color: rgba(0,255,255,0.6); box-shadow: 0 15px 30px rgba(0,180,255,0.2); }
+        .card-header {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 1.2rem;
+            border-left: 4px solid #0af;
+            padding-left: 12px;
+        }
+        .card-header i { font-size: 1.8rem; color: #0af; }
+        .sensor-value {
+            font-size: 2.8rem;
+            font-weight: 700;
+            font-family: 'Orbitron', monospace;
+            letter-spacing: 2px;
+            margin: 0.5rem 0;
+            background: linear-gradient(145deg, #fff, #7bc5ff);
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+        }
+        .unit { font-size: 1rem; color: #9bb9ff; }
+        .extra-info {
+            font-size: 0.85rem;
+            color: #aad0ff;
+            margin-top: 8px;
+            display: flex;
+            justify-content: space-between;
+            border-top: 1px dashed rgba(100,200,255,0.3);
+            padding-top: 10px;
+        }
+        .progress-bar-container {
+            background: #1e2a3a;
+            border-radius: 20px;
+            height: 8px;
+            width: 100%;
+            margin-top: 12px;
+            overflow: hidden;
+        }
+        .progress-fill {
+            width: 0%;
+            height: 100%;
+            background: linear-gradient(90deg, #0af, #6f4eff);
+            border-radius: 20px;
+        }
+        .control-panel {
+            background: rgba(8,18,28,0.65);
+            backdrop-filter: blur(12px);
+            border-radius: 2rem;
+            border: 1px solid rgba(0,230,250,0.4);
+            padding: 1.6rem;
+            margin-bottom: 2rem;
+        }
+        .control-title {
+            font-size: 1.4rem;
+            margin-bottom: 1.2rem;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        .control-grid {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 1.8rem;
+            align-items: center;
+            justify-content: flex-start;
+        }
+        .device-control {
+            background: rgba(0,20,40,0.6);
+            border-radius: 1.5rem;
+            padding: 1rem 1.5rem;
+            min-width: 180px;
+            border: 1px solid rgba(0,200,255,0.3);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 15px;
+        }
+        .device-name { font-weight: 500; display: flex; align-items: center; gap: 8px; }
+        .toggle-btn {
+            background: rgba(30,40,55,0.9);
+            border: none;
+            width: 56px;
+            height: 28px;
+            border-radius: 40px;
+            position: relative;
+            cursor: pointer;
+            transition: 0.2s;
+            box-shadow: inset 0 1px 3px rgba(0,0,0,0.4);
+        }
+        .toggle-btn .slider {
+            width: 24px;
+            height: 24px;
+            background: #ccc;
+            border-radius: 50%;
+            position: absolute;
+            top: 2px;
+            left: 3px;
+            transition: 0.2s;
+        }
+        .toggle-btn.active { background: #0af; }
+        .toggle-btn.active .slider { left: 29px; background: white; }
+        .curtain-control {
+            background: rgba(0,20,40,0.6);
+            border-radius: 1.5rem;
+            padding: 1rem 1.5rem;
+            min-width: 240px;
+            border: 1px solid rgba(0,200,255,0.3);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 15px;
+        }
+        .curtain-buttons {
+            display: flex;
+            gap: 12px;
+        }
+        .curtain-btn {
+            background: rgba(30,40,55,0.9);
+            border: none;
+            padding: 6px 16px;
+            border-radius: 30px;
+            color: #eef5ff;
+            font-weight: bold;
+            cursor: pointer;
+            transition: 0.2s;
+            font-size: 0.9rem;
+        }
+        .curtain-btn:active { transform: scale(0.96); }
+        .curtain-btn.disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            pointer-events: none;
+        }
+        .curtain-btn.open { background: #2a6f3f; }
+        .curtain-btn.close { background: #8b3a3a; }
+        .log-section {
+            background: rgba(0,0,0,0.45);
+            border-radius: 1.5rem;
+            padding: 1rem;
+            font-size: 0.8rem;
+            font-family: monospace;
+            max-height: 180px;
+            overflow-y: auto;
+            border: 1px solid rgba(0,255,255,0.2);
+        }
+        .log-title { margin-bottom: 8px; display: flex; gap: 10px; align-items: center; }
+        .log-entry {
+            border-bottom: 1px solid rgba(100,200,255,0.2);
+            padding: 5px 0;
+            color: #bbf0ff;
+        }
+        .timestamp { color: #6c8eff; font-size: 0.7rem; }
+        @media (max-width: 680px) {
+            body { padding: 1rem; }
+            .sensor-value { font-size: 2rem; }
+            .card { padding: 1rem; }
+            .device-control, .curtain-control { width: 100%; }
+            .control-grid { flex-direction: column; align-items: stretch; }
+            .curtain-buttons { justify-content: space-between; }
+        }
+        button { background: none; border: none; cursor: pointer; }
+        .fa-sync-alt, .fa-trash-alt { cursor: pointer; }
+        .status-badge {
+            display: inline-block;
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 0.8rem;
+            font-weight: bold;
+            background: rgba(0,0,0,0.4);
+        }
+        .status-idle { color: #6c8eff; }
+        .status-opening { color: #ffaa44; animation: pulse 1s infinite; }
+        .status-closing { color: #ff6644; animation: pulse 1s infinite; }
+        @keyframes pulse {
+            0% { opacity: 0.6; }
+            50% { opacity: 1; }
+            100% { opacity: 0.6; }
+        }
+    </style>
+</head>
+<body>
+<div class="dashboard">
+    <div class="header">
+        <div class="title">
+            <h1><i class="fas fa-microchip"></i> FWC442 智芯家居</h1>
+            <p>MQTT实时监测 | 智能窗帘 | LED & 蜂鸣器控制</p>
+        </div>
+        <div class="connection-badge">
+            <span class="led" id="statusLed"></span>
+            <span id="connStatusText">离线</span>
+            <i class="fas fa-sync-alt" id="manualReconnect" style="margin-left: 5px;"></i>
+        </div>
+    </div>
+
+    <!-- 传感器卡片：温湿度 + 窗帘状态（原光照主题） -->
+    <div class="sensor-grid">
+        <!-- 温湿度卡片 -->
+        <div class="card">
+            <div class="card-header"><i class="fas fa-temperature-high"></i><span>温湿度传感器</span></div>
+            <div class="sensor-value"><span id="tempValue">--</span><span class="unit">°C</span> / <span id="humiValue">--</span><span class="unit">%RH</span></div>
+            <div class="progress-bar-container"><div class="progress-fill" id="humidityBar"></div></div>
+            <div class="extra-info"><span><i class="fas fa-water"></i> 相对湿度</span><span id="humidityPercent">0%</span></div>
+            <div class="extra-info"><span><i class="far fa-clock"></i> 最后更新</span><span id="dhtTime">--:--:--</span></div>
+        </div>
+        <!-- 窗帘状态卡片（原光照主题） -->
+        <div class="card">
+            <div class="card-header"><i class="fas fa-blinds"></i><span>智能窗帘</span></div>
+            <div class="sensor-value" id="curtainStatusDisplay">--</div>
+            <div class="progress-bar-container"><div class="progress-fill" id="curtainProgressBar" style="width:0%"></div></div>
+            <div class="extra-info"><span><i class="fas fa-info-circle"></i> 状态描述</span><span id="curtainStateText">未知</span></div>
+            <div class="extra-info"><span><i class="far fa-clock"></i> 最后更新</span><span id="curtainTime">--:--:--</span></div>
+        </div>
+    </div>
+
+    <!-- 控制区域 -->
+    <div class="control-panel">
+        <div class="control-title"><i class="fas fa-toggle-on"></i> 远程硬件控制</div>
+        <div class="control-grid">
+            <div class="device-control">
+                <div class="device-name"><i class="fas fa-lightbulb"></i> LED 灯组</div>
+                <button class="toggle-btn" id="ledToggleBtn"><div class="slider"></div></button>
+            </div>
+            <div class="device-control">
+                <div class="device-name"><i class="fas fa-bell"></i> 蜂鸣器</div>
+                <button class="toggle-btn" id="buzzerToggleBtn"><div class="slider"></div></button>
+            </div>
+            <div class="curtain-control">
+                <div class="device-name"><i class="fas fa-blinds"></i> 窗帘控制</div>
+                <div class="curtain-buttons">
+                    <button class="curtain-btn open" id="curtainOpenBtn">打开 (e)</button>
+                    <button class="curtain-btn close" id="curtainCloseBtn">关闭 (f)</button>
+                </div>
+            </div>
+        </div>
+        <div style="margin-top: 10px; font-size:0.7rem; opacity:0.6;">
+            <i class="fas fa-exchange-alt"></i> 控制主题: <strong>FWC442/cmd</strong> &nbsp;|&nbsp; 
+            LED: a(开) b(关) &nbsp;|&nbsp; 蜂鸣器: c(开) d(关) &nbsp;|&nbsp; 窗帘: e(打开) f(关闭)
+        </div>
+    </div>
+
+    <!-- 日志 -->
+    <div class="log-section">
+        <div class="log-title"><i class="fas fa-terminal"></i> 遥测日志 <i class="fas fa-trash-alt" id="clearLog" style="margin-left: auto;"></i></div>
+        <div id="logContainer"><div class="log-entry">⚡ 系统初始化，等待MQTT连接...</div></div>
+    </div>
+</div>
+
+<script>
+    // ========== MQTT 配置 ==========
+    const MQTT_BROKER = "ws://itmojun.com:8083/mqtt";
+    const MQTT_OPTIONS = {
+        clientId: "web_" + Math.random().toString(16).substring(2, 10) + "_" + Date.now(),
+        clean: true,
+        keepalive: 60,
+        reconnectPeriod: 5000,
+        connectTimeout: 30000,
+        username: "",
+        password: ""
+    };
+    // 传感器主题
+    const TOPIC_DHT = "FWC442/sensor/dht11";
+    const TOPIC_CURTAIN = "FWC442/sensor/light";   // 光照主题现在用于窗帘状态
+    // 控制主题
+    const CONTROL_TOPIC = "FWC442/cmd";
+    
+    // DOM 元素
+    const statusLed = document.getElementById('statusLed');
+    const connStatusText = document.getElementById('connStatusText');
+    const tempSpan = document.getElementById('tempValue');
+    const humiSpan = document.getElementById('humiValue');
+    const humidityBar = document.getElementById('humidityBar');
+    const humidityPercentSpan = document.getElementById('humidityPercent');
+    const dhtTimeSpan = document.getElementById('dhtTime');
+    const curtainStatusDisplay = document.getElementById('curtainStatusDisplay');
+    const curtainProgressBar = document.getElementById('curtainProgressBar');
+    const curtainStateText = document.getElementById('curtainStateText');
+    const curtainTimeSpan = document.getElementById('curtainTime');
+    const logContainer = document.getElementById('logContainer');
+    const clearLogBtn = document.getElementById('clearLog');
+    const manualReconnectBtn = document.getElementById('manualReconnect');
+    const ledToggleBtn = document.getElementById('ledToggleBtn');
+    const buzzerToggleBtn = document.getElementById('buzzerToggleBtn');
+    const curtainOpenBtn = document.getElementById('curtainOpenBtn');
+    const curtainCloseBtn = document.getElementById('curtainCloseBtn');
+    
+    let mqttClient = null;
+    let isConnected = false;
+    let ledState = false;
+    let buzzerState = false;
+    let curtainState = 0;   // 0=静止/未知, 1=打开中, 2=关闭中, 3=已打开, 4=已关闭
+    
+    // 辅助函数
+    function addLog(msg) {
+        const div = document.createElement('div');
+        div.className = 'log-entry';
+        const now = new Date();
+        const timeStr = `${now.getHours().toString().padStart(2,'0')}:${now.getMinutes().toString().padStart(2,'0')}:${now.getSeconds().toString().padStart(2,'0')}`;
+        div.innerHTML = `<span class="timestamp">[${timeStr}]</span> ${msg}`;
+        logContainer.appendChild(div);
+        logContainer.scrollTop = logContainer.scrollHeight;
+        while(logContainer.children.length > 80) logContainer.removeChild(logContainer.firstChild);
+    }
+    clearLogBtn.addEventListener('click', () => { logContainer.innerHTML = ''; addLog('日志已清空'); });
+    
+    function updateConnectionUI(connected) {
+        isConnected = connected;
+        if(connected) {
+            statusLed.classList.add('connected');
+            connStatusText.innerText = '在线';
+            addLog('✅ MQTT 连接成功，已订阅传感器主题');
+        } else {
+            statusLed.classList.remove('connected');
+            connStatusText.innerText = '离线';
+            addLog('⚠️ MQTT 断开');
+        }
+    }
+    
+    // 发送控制命令（单字符）
+    function sendCommand(cmdChar) {
+        if(!mqttClient || !isConnected) {
+            addLog(`❌ 无法发送指令 "${cmdChar}"，MQTT未连接`);
+            return false;
+        }
+        mqttClient.publish(CONTROL_TOPIC, cmdChar, { qos: 1, retain: false }, (err) => {
+            if(err) addLog(`❌ 发布失败: ${err}`);
+            else addLog(`📡 指令已发送 → 主题: ${CONTROL_TOPIC}  内容: ${cmdChar}`);
+        });
+        return true;
+    }
+    
+    // LED 控制
+    function setLED(on) {
+        sendCommand(on ? 'a' : 'b');
+        ledState = on;
+        updateLEDUI();
+    }
+    function updateLEDUI() {
+        if(ledState) ledToggleBtn.classList.add('active');
+        else ledToggleBtn.classList.remove('active');
+    }
+    // 蜂鸣器控制
+    function setBuzzer(on) {
+        sendCommand(on ? 'c' : 'd');
+        buzzerState = on;
+        updateBuzzerUI();
+    }
+    function updateBuzzerUI() {
+        if(buzzerState) buzzerToggleBtn.classList.add('active');
+        else buzzerToggleBtn.classList.remove('active');
+    }
+    
+    // 窗帘控制（发送 e 或 f）
+    function sendCurtainCommand(cmd) {
+        if(!isConnected) {
+            addLog(`❌ 无法控制窗帘：MQTT未连接`);
+            return false;
+        }
+        // 检查当前状态，如果正在动作中则禁止新指令
+        if(curtainState === 1 || curtainState === 2) {
+            addLog(`⛔ 窗帘正在动作中（${curtainState === 1 ? '打开中' : '关闭中'}），请稍后再试`);
+            return false;
+        }
+        sendCommand(cmd);
+        return true;
+    }
+    
+    function openCurtain() { sendCurtainCommand('e'); }
+    function closeCurtain() { sendCurtainCommand('f'); }
+    
+    curtainOpenBtn.addEventListener('click', openCurtain);
+    curtainCloseBtn.addEventListener('click', closeCurtain);
+    
+    // 更新窗帘UI（根据状态值）
+    function updateCurtainUI() {
+        let statusText = '';
+        let statusIcon = '';
+        let progressPercent = 0;
+        let actionDisabled = false;
+        
+        switch(curtainState) {
+            case 0: // 静止/未知
+                statusText = '静止/未知';
+                statusIcon = '⏹️';
+                progressPercent = 0;
+                actionDisabled = false;
+                break;
+            case 1: // 打开中
+                statusText = '打开中...';
+                statusIcon = '🔄';
+                progressPercent = 50;
+                actionDisabled = true;
+                break;
+            case 2: // 关闭中
+                statusText = '关闭中...';
+                statusIcon = '🔄';
+                progressPercent = 50;
+                actionDisabled = true;
+                break;
+            case 3: // 已打开
+                statusText = '已打开';
+                statusIcon = '☀️';
+                progressPercent = 100;
+                actionDisabled = false;
+                break;
+            case 4: // 已关闭
+                statusText = '已关闭';
+                statusIcon = '🌙';
+                progressPercent = 0;
+                actionDisabled = false;
+                break;
+            default:
+                statusText = '未知';
+                statusIcon = '❓';
+                progressPercent = 0;
+                actionDisabled = false;
+        }
+        
+        curtainStatusDisplay.innerText = statusIcon + ' ' + statusText;
+        curtainProgressBar.style.width = progressPercent + '%';
+        curtainStateText.innerText = statusText;
+        
+        // 根据动作中状态禁用按钮
+        if(actionDisabled) {
+            curtainOpenBtn.classList.add('disabled');
+            curtainCloseBtn.classList.add('disabled');
+        } else {
+            curtainOpenBtn.classList.remove('disabled');
+            curtainCloseBtn.classList.remove('disabled');
+        }
+    }
+    
+    // 处理窗帘状态消息（原光照主题，消息为0、1、2、3、4）
+    function handleCurtainState(msg) {
+        let val = parseInt(msg.trim(), 10);
+        if(isNaN(val)) {
+            addLog(`⚠️ 窗帘状态解析错误: ${msg}`);
+            return;
+        }
+        
+        // 接受 0, 1, 2, 3, 4
+        // 0 = 静止/未知
+        // 1 = 打开中（可选保留）
+        // 2 = 关闭中（可选保留）
+        // 3 = 已打开
+        // 4 = 已关闭
+        if(val !== 0 && val !== 1 && val !== 2 && val !== 3 && val !== 4) {
+            addLog(`⚠️ 无效窗帘状态值: ${val}，期望 0/1/2/3/4`);
+            return;
+        }
+        
+        curtainState = val;
+        updateCurtainUI();
+        curtainTimeSpan.innerText = new Date().toLocaleTimeString();
+        
+        let stateDesc = '';
+        switch(val) {
+            case 0: stateDesc = '静止/未知'; break;
+            case 1: stateDesc = '打开中'; break;
+            case 2: stateDesc = '关闭中'; break;
+            case 3: stateDesc = '已打开'; break;
+            case 4: stateDesc = '已关闭'; break;
+            default: stateDesc = '未知';
+        }
+        addLog(`🚪 窗帘状态更新: ${stateDesc} (${val})`);
+    }
+    
+    // 温湿度处理
+    function handleDHT(msg) {
+        let str = msg.trim();
+        let parts = str.split('_');
+        if(parts.length !== 2) return;
+        let temp = parseFloat(parts[0]);
+        let hum = parseFloat(parts[1]);
+        if(isNaN(temp) || isNaN(hum)) return;
+        tempSpan.innerText = temp.toFixed(1);
+        humiSpan.innerText = hum.toFixed(1);
+        let percent = Math.min(100, Math.max(0, hum));
+        humidityBar.style.width = percent + '%';
+        humidityPercentSpan.innerText = percent + '%';
+        dhtTimeSpan.innerText = new Date().toLocaleTimeString();
+        addLog(`🌡️ 温湿度: ${temp.toFixed(1)}°C / ${hum.toFixed(1)}%RH`);
+    }
+    
+    ledToggleBtn.addEventListener('click', () => setLED(!ledState));
+    buzzerToggleBtn.addEventListener('click', () => setBuzzer(!buzzerState));
+    
+    // MQTT 初始化
+    function initMQTT() {
+        if(mqttClient) { try { mqttClient.end(true); } catch(e) {} }
+        addLog(`🔌 连接 MQTT: ${MQTT_BROKER}`);
+        mqttClient = mqtt.connect(MQTT_BROKER, MQTT_OPTIONS);
+        mqttClient.on('connect', () => {
+            updateConnectionUI(true);
+            mqttClient.subscribe([TOPIC_DHT, TOPIC_CURTAIN], { qos: 1 }, (err) => {
+                if(!err) addLog(`📡 已订阅: ${TOPIC_DHT}, ${TOPIC_CURTAIN}`);
+                else addLog(`❌ 订阅失败: ${err}`);
+            });
+        });
+        mqttClient.on('message', (topic, message) => {
+            let payload = message.toString();
+            if(topic === TOPIC_DHT) {
+                handleDHT(payload);
+            } else if(topic === TOPIC_CURTAIN) {
+                handleCurtainState(payload);
+            }
+        });
+        mqttClient.on('reconnect', () => addLog('🔄 重连中...'));
+        mqttClient.on('error', (err) => { addLog(`💥 错误: ${err.message}`); updateConnectionUI(false); });
+        mqttClient.on('offline', () => updateConnectionUI(false));
+        mqttClient.on('disconnect', () => updateConnectionUI(false));
+    }
+    
+    manualReconnectBtn.addEventListener('click', () => {
+        if(mqttClient && !isConnected) mqttClient.reconnect();
+        else if(!isConnected) initMQTT();
+        else addLog('已在线');
+    });
+    
+    initMQTT();
+    addLog('✨ 控制台已启动 | 控制主题: FWC442/cmd | 窗帘状态来自: FWC442/sensor/light');
+    // 初始禁用窗帘按钮（状态未知时暂时禁用）
+    curtainOpenBtn.classList.add('disabled');
+    curtainCloseBtn.classList.add('disabled');
+</script>
+</body>
+</html>
